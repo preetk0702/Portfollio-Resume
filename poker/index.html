@@ -1004,7 +1004,9 @@ function loadHistory(more){
   if (!store || !store.history || state.histBusy) return;
   state.histBusy = true; state.histErr = false; render();
   store.history(more ? state.histCursor : null).then(function(r){
-    state.hist = more ? (state.hist || []).concat(r.list) : r.list;
+    // leftovers from a short-lived name picker; they are not ledger changes
+    var list = r.list.filter(function(x){ return !/^(Device now used by |Name on this device switched: )/.test(x.text || ''); });
+    state.hist = more ? (state.hist || []).concat(list) : list;
     state.histCursor = r.cursor; state.histBusy = false; render();
   }, function(){ state.histBusy = false; state.histErr = true; render(); });
 }
