@@ -55,7 +55,8 @@ button,input,select{font:inherit;color:inherit}
 .hrow{display:grid;grid-template-columns:66px 1fr;gap:10px;padding:10px 0 10px 10px;border-top:1px solid var(--rule);border-left:3px solid var(--gold)}
 .hrow.add{border-left-color:var(--green)}.hrow.delete{border-left-color:#ff6b66}
 .hrow time{color:var(--muted);font-size:13px;line-height:1.6;white-space:nowrap}
-.hrow b,.hrow .meta{display:block}
+.hrow b,.hrow .meta{display:block}.hrow .meta strong{color:var(--gold)}
+.whos{display:flex;flex-wrap:wrap;gap:8px}.whos [aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
 .hrow>div{min-width:0;overflow-wrap:anywhere}
 .hd{white-space:pre-line;font-size:14px;line-height:1.45;margin:2px 0}
 .bk b{display:block;font-weight:700}
@@ -294,6 +295,7 @@ var QUICK = [5, 10, 20, 50, 100];              // fixed buy-in amounts, in dolla
 var COLS = ['players', 'sessions', 'payments'];
 var HIST_PAGE = 50;                          // change-history entries loaded at a time
 var DEVKEY = 'poker-night-ledger-device';
+var WHOKEY = 'poker-night-ledger-who';
 var PALETTE = ['#7aa7f0', '#e8b64c', '#c59bf2', '#4fd0d6', '#f29b5c', '#f08cc4', '#b6d65c', '#efe7d6', '#ff7b7f', '#6fd59b'];
 var CROWN = '<svg class="crown" viewBox="0 0 24 24" role="img" aria-label="Leader"><path fill="#e8b64c" d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8z"/><rect x="5" y="20" width="14" height="2" rx="1" fill="#f3d27a"/></svg>';
 var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -439,6 +441,7 @@ function localStore(){
 /* ---------- state ---------- */
 var store = null, cloudError = false;
 var state = {
+  who: (function(){ try { return str(localStorage.getItem(WHOKEY) || '', 30); } catch (e) { return ''; } })(), pickWho: false,
   mode: 'loading', tab: 'balances', sessionId: null,
   players: {}, sessions: {}, payments: {}, loaded: {},
   newNight: null, editNight: null, confirm: null, hidden: {}, playerId: null, h2h: { a: null, b: null }, sharing: false, range: 'all', settings: false, histOpen: false, hist: null, histCursor: null, histBusy: false, histErr: false, histKind: 'all', backups: null, bkBusy: false,
@@ -966,7 +969,8 @@ function whenLabel(t){
 }
 /* ---------- change history ----------
    One doc per change in ledgers/{key}/history. The database rules only let entries be added,
-   never edited or deleted. Everyone shares one password, so an entry can name the device, not the person. */
+   never edited or deleted. Everyone shares one password, so the name is whatever the person on that
+   device picked; the device code is kept next to it, and picking or switching a name is logged too. */
 var deviceId = (function(){
   var tag = '';
   try { tag = localStorage.getItem(DEVKEY) || ''; } catch (e) {}
@@ -979,7 +983,7 @@ var deviceId = (function(){
   return kind + ' ' + tag;
 })();
 function entry(kind, text, detail){
-  return { kind: kind, text: String(text).slice(0, 300), detail: String(detail || '').slice(0, 1500), device: deviceId };
+  return { kind: kind, text: String(text).slice(0, 300), detail: String(detail || '').slice(0, 1500), device: deviceId, by: state.who || '' };
 }
 function nightName(s){ return s.title ? s.title + ' (' + dateLabel(s.date) + ')' : dateLabel(s.date); }
 function cashText(c){ return c === null || c === undefined ? 'blank' : money(c); }
@@ -1020,10 +1024,27 @@ function loadHistory(more){
     state.histCursor = r.cursor; state.histBusy = false; render();
   }, function(){ state.histBusy = false; state.histErr = true; render(); });
 }
+function setWho(name){
+  name = str(name, 30); if (!name){ toast('Type your name first.'); return; }
+  var was = state.who; state.pickWho = false; state.who = name;
+  try { localStorage.setItem(WHOKEY, name); } catch (e) {}
+  dirty = false; draw(); window.scrollTo(0, 0);
+  if (was === name) return;
+  run('who', function(){ return store.log(entry('edit', was ? 'Name on this device switched: ' + was + ' to ' + name : 'Device now used by ' + name)); })
+    .then(function(){ if (state.histOpen) loadHistory(false); });
+}
+function whoView(){
+  var ids = Object.keys(state.players).sort(function(a, b){ return pname(a).localeCompare(pname(b)); });
+  return '<div class="card"><h3>Who is using this device?</h3><p class="meta" style="margin:4px 0 12px">Your name goes next to every change you make, so the group can see who did what. You only pick it once on this device.</p>' +
+    '<div class="whos">' + ids.map(function(id){ return '<button class="btn" data-a="who" data-name="' + esc(pname(id)) + '"' + (state.who === pname(id) ? ' aria-pressed="true"' : '') + '>' + esc(pname(id)) + '</button>'; }).join('') + '</div>' +
+    '<label class="f" for="whoname">Not on the list?</label><div class="row"><input type="text" id="whoname" maxlength="30" placeholder="Your name" autocomplete="off" data-enter="whoother"><button class="btn primary" data-a="whoother">Save</button></div>' +
+    (state.who ? '<div class="foot" style="margin:10px 0 0"><button class="btn quiet" data-a="whocancel">Cancel</button></div>' : '') + '</div>';
+}
 var HKINDS = [['all', 'All'], ['add', 'Added'], ['edit', 'Changed'], ['delete', 'Deleted']];
 function historyView(){
   var h = '<button class="btn quiet back" data-a="unhistory">‹ Balances</button><h2>Change history</h2>' +
-    '<p class="sub">Every change to the ledger, newest first. Entries cannot be edited or deleted. Everyone shares one password, so each entry shows the device, not the person.</p>';
+    '<p class="sub">Every change to the ledger, newest first. Entries cannot be edited or deleted. Each one shows the name picked on that device, and the device it came from.</p>' +
+    '<p class="meta">You are recorded as <b>' + esc(state.who) + '</b>. <button class="btn quiet small" data-a="pickwho">Not you?</button></p>';
   h += '<div class="seg" role="group" aria-label="Kind of change">' + HKINDS.map(function(k){ return '<button data-a="histkind" data-k="' + k[0] + '" aria-pressed="' + (state.histKind === k[0]) + '">' + k[1] + '</button>'; }).join('') + '</div>';
   h += '<div class="card">';
   var list = (state.hist || []).filter(function(x){ return state.histKind === 'all' || x.kind === state.histKind; });
@@ -1037,7 +1058,7 @@ function historyView(){
     var k = x.kind === 'add' || x.kind === 'delete' ? x.kind : 'edit';
     h += '<div class="hrow ' + k + '"><time>' + esc(d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) + '</time><div><b>' + esc(x.text || '') + '</b>' +
       (x.detail ? '<div class="hd">' + esc(x.detail) + '</div>' : '') +
-      '<span class="meta">' + esc(x.device || 'Unknown device') + (x.device === deviceId ? ' (this device)' : '') + '</span></div></div>';
+      '<span class="meta">' + (x.by ? '<strong>' + esc(x.by) + '</strong>, ' : '') + esc(x.device || 'Unknown device') + (x.device === deviceId ? ' (this device)' : '') + '</span></div></div>';
   });
   h += '<div class="foot" style="margin:10px 0 0">' + (state.histCursor ? '<button class="btn" data-a="histmore"' + (state.histBusy ? ' disabled' : '') + '>Show older</button>' : '') +
     '<button class="btn quiet" data-a="history"' + (state.histBusy ? ' disabled' : '') + '>Refresh</button></div></div>';
@@ -1523,6 +1544,7 @@ function draw(){
     return;
   }
   if (state.mode === 'loading' || !ready) h += '<div class="empty">Opening the ledger\u2026</div>';
+  else if (!state.who || state.pickWho){ $nav.innerHTML = ''; h += whoView(); }
   else if (state.settings && state.tab === 'balances') h += settingsView();
   else if (state.histOpen && state.tab === 'balances') h += historyView();
   else if (state.playerId && (state.tab === 'balances' || state.tab === 'stats')) h += playerView(state.playerId);
@@ -1584,13 +1606,17 @@ var actions = {
     loadHistory(false);
   },
   unhistory: function(){ state.histOpen = false; render(); window.scrollTo(0, 0); },
+  who: function(t){ setWho(t.dataset.name); },
+  whoother: function(){ var el = document.getElementById('whoname'); if (el) setWho(el.value); },
+  pickwho: function(){ state.pickWho = true; render(); window.scrollTo(0, 0); },
+  whocancel: function(){ state.pickWho = false; render(); },
   histmore: function(){ loadHistory(true); },
   histkind: function(t){ state.histKind = t.dataset.k; render(); },
   tab: function(t){ state.settings = false; state.histOpen = false; state.editNight = null; state.animBars = t.dataset.tab === 'balances'; state.tab = t.dataset.tab; state.sessionId = null; state.newNight = null; state.playerId = null; render(); window.scrollTo(0, 0); },
   player: function(t){ state.playerId = t.dataset.pid; render(); window.scrollTo(0, 0); },
   unplayer: function(){ state.playerId = null; state.animBars = state.tab === 'balances'; render(); },
   gonight: function(t){ state.editNight = null; state.tab = 'nights'; state.playerId = null; state.sessionId = t.dataset.sid; state.confirm = null; render(); window.scrollTo(0, 0); },
-  signout: function(){ try { localStorage.removeItem(KEYSTORE); } catch (e) {} location.reload(); },
+  signout: function(){ try { localStorage.removeItem(KEYSTORE); localStorage.removeItem(WHOKEY); } catch (e) {} location.reload(); },
   open: function(t){ state.editNight = null; state.sessionId = t.dataset.sid; state.confirm = null; render(); },
   back: function(){ state.sessionId = null; state.confirm = null; state.editNight = null; render(); },
   editnight: function(){
