@@ -55,7 +55,7 @@ button,input,select{font:inherit;color:inherit}
 .hrow{display:grid;grid-template-columns:66px 1fr;gap:10px;padding:10px 0 10px 10px;border-top:1px solid var(--rule);border-left:3px solid var(--gold)}
 .hrow.add{border-left-color:var(--green)}.hrow.delete{border-left-color:#ff6b66}
 .hrow time{color:var(--muted);font-size:13px;line-height:1.6;white-space:nowrap}
-.hrow b,.hrow .meta{display:block}
+.hrow b{display:block}
 .hrow>div{min-width:0;overflow-wrap:anywhere}
 .hd{white-space:pre-line;font-size:14px;line-height:1.45;margin:2px 0}
 .bk b{display:block;font-weight:700}
@@ -293,7 +293,6 @@ var KEY = 'poker-night-ledger-v1';
 var QUICK = [5, 10, 20, 50, 100];              // fixed buy-in amounts, in dollars
 var COLS = ['players', 'sessions', 'payments'];
 var HIST_PAGE = 50;                          // change-history entries loaded at a time
-var DEVKEY = 'poker-night-ledger-device';
 var PALETTE = ['#7aa7f0', '#e8b64c', '#c59bf2', '#4fd0d6', '#f29b5c', '#f08cc4', '#b6d65c', '#efe7d6', '#ff7b7f', '#6fd59b'];
 var CROWN = '<svg class="crown" viewBox="0 0 24 24" role="img" aria-label="Leader"><path fill="#e8b64c" d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8z"/><rect x="5" y="20" width="14" height="2" rx="1" fill="#f3d27a"/></svg>';
 var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -966,20 +965,9 @@ function whenLabel(t){
 }
 /* ---------- change history ----------
    One doc per change in ledgers/{key}/history. The database rules only let entries be added,
-   never edited or deleted. Everyone shares one password, so an entry can name the device, not the person. */
-var deviceId = (function(){
-  var tag = '';
-  try { tag = localStorage.getItem(DEVKEY) || ''; } catch (e) {}
-  if (!/^[A-Z0-9]{4}$/.test(tag)){
-    tag = ''; for (var i = 0; i < 4; i++) tag += 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'.charAt(Math.floor(Math.random() * 32));
-    try { localStorage.setItem(DEVKEY, tag); } catch (e) {}
-  }
-  var u = navigator.userAgent || '';
-  var kind = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'Device';
-  return kind + ' ' + tag;
-})();
+   never edited or deleted. */
 function entry(kind, text, detail){
-  return { kind: kind, text: String(text).slice(0, 300), detail: String(detail || '').slice(0, 1500), device: deviceId };
+  return { kind: kind, text: String(text).slice(0, 300), detail: String(detail || '').slice(0, 1500) };
 }
 function nightName(s){ return s.title ? s.title + ' (' + dateLabel(s.date) + ')' : dateLabel(s.date); }
 function cashText(c){ return c === null || c === undefined ? 'blank' : money(c); }
@@ -1023,7 +1011,7 @@ function loadHistory(more){
 var HKINDS = [['all', 'All'], ['add', 'Added'], ['edit', 'Changed'], ['delete', 'Deleted']];
 function historyView(){
   var h = '<button class="btn quiet back" data-a="unhistory">‹ Balances</button><h2>Change history</h2>' +
-    '<p class="sub">Every change to the ledger, newest first. Entries cannot be edited or deleted. Everyone shares one password, so each entry shows the device, not the person.</p>';
+    '<p class="sub">Every change to the ledger with its date and time, newest first. Entries cannot be edited or deleted.</p>';
   h += '<div class="seg" role="group" aria-label="Kind of change">' + HKINDS.map(function(k){ return '<button data-a="histkind" data-k="' + k[0] + '" aria-pressed="' + (state.histKind === k[0]) + '">' + k[1] + '</button>'; }).join('') + '</div>';
   h += '<div class="card">';
   var list = (state.hist || []).filter(function(x){ return state.histKind === 'all' || x.kind === state.histKind; });
@@ -1036,8 +1024,7 @@ function historyView(){
     if (dl !== day){ day = dl; h += '<h3 class="hday">' + esc(dl) + '</h3>'; }
     var k = x.kind === 'add' || x.kind === 'delete' ? x.kind : 'edit';
     h += '<div class="hrow ' + k + '"><time>' + esc(d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) + '</time><div><b>' + esc(x.text || '') + '</b>' +
-      (x.detail ? '<div class="hd">' + esc(x.detail) + '</div>' : '') +
-      '<span class="meta">' + esc(x.device || 'Unknown device') + (x.device === deviceId ? ' (this device)' : '') + '</span></div></div>';
+      (x.detail ? '<div class="hd">' + esc(x.detail) + '</div>' : '') + '</div></div>';
   });
   h += '<div class="foot" style="margin:10px 0 0">' + (state.histCursor ? '<button class="btn" data-a="histmore"' + (state.histBusy ? ' disabled' : '') + '>Show older</button>' : '') +
     '<button class="btn quiet" data-a="history"' + (state.histBusy ? ' disabled' : '') + '>Refresh</button></div></div>';
@@ -1547,14 +1534,14 @@ function addBuyIn(sid, pid, cents){
   var was = sum(e.buyIns);
   e.buyIns.push(cents); state.pop = { sid: sid, pid: pid }; render();
   var patch = { entries: {} }; patch.entries[pid] = { buyIns: e.buyIns.slice() };
-  write(sid, patch, entry('add', pname(pid) + ' bought in for ' + money(cents), nightName(state.sessions[sid]) + '\nTotal in: ' + money(was) + ' to ' + money(was + cents)));
+  write(sid, patch, entry('add', 'Buy-in added: ' + nightName(state.sessions[sid]), pname(pid) + ' ' + money(cents) + ' (total in ' + money(was) + ' to ' + money(was + cents) + ')'));
 }
 function setCashOut(sid, pid, cents){
   var e = entryOf(sid, pid); if (!e) return;
   var was = e.cashOut; if (was === cents){ render(); return; }
   e.cashOut = cents; render();
   var patch = { entries: {} }; patch.entries[pid] = { cashOut: cents };
-  write(sid, patch, entry(was === null ? 'add' : 'edit', pname(pid) + (was === null ? ' cashed out with ' + money(cents) : ' cash-out changed: ' + cashText(was) + ' to ' + cashText(cents)), nightName(state.sessions[sid])));
+  write(sid, patch, entry(was === null ? 'add' : 'edit', (was === null ? 'Cash-out added: ' : 'Cash-out edited: ') + nightName(state.sessions[sid]), pname(pid) + ' ' + (was === null ? '' : cashText(was) + ' to ') + cashText(cents)));
 }
 
 var actions = {
@@ -1649,7 +1636,7 @@ var actions = {
     var sid = state.sessionId, pid = t.dataset.pid, e = entryOf(sid, pid); if (!e || !e.buyIns.length) return;
     var was = sum(e.buyIns), gone = e.buyIns.pop(); render();
     var patch = { entries: {} }; patch.entries[pid] = { buyIns: e.buyIns.slice() };
-    write(sid, patch, entry('delete', pname(pid) + ' buy-in removed: ' + money(gone), nightName(state.sessions[sid]) + '\nTotal in: ' + money(was) + ' to ' + money(was - gone)));
+    write(sid, patch, entry('delete', 'Buy-in removed: ' + nightName(state.sessions[sid]), pname(pid) + ' ' + money(gone) + ' (total in ' + money(was) + ' to ' + money(was - gone) + ')'));
   },
   fill: function(t){ setCashOut(state.sessionId, t.dataset.pid, parseInt(t.dataset.amt, 10)); },
   join: function(){
@@ -1657,11 +1644,11 @@ var actions = {
     var pid = sel.value, s = state.sessions[sid]; if (!s) return;
     s.entries[pid] = { buyIns: [], cashOut: null }; render();
     var patch = { entries: {} }; patch.entries[pid] = { buyIns: [], cashOut: null };
-    write(sid, patch, entry('add', pname(pid) + ' joined a night', nightName(s)));
+    write(sid, patch, entry('add', 'Player added to night: ' + nightName(s), pname(pid)));
   },
   leave: function(t){
     var sid = state.sessionId, s = state.sessions[sid], pid = t.dataset.pid; if (!s) return;
-    var log = entry('delete', pname(pid) + ' removed from a night', nightName(s) + (s.entries[pid] ? '\n' + entryText(pid, s.entries[pid]) : ''));
+    var log = entry('delete', 'Player removed from night: ' + nightName(s), s.entries[pid] ? entryText(pid, s.entries[pid]) : pname(pid));
     delete s.entries[pid]; render();
     var doc = { date: s.date, title: s.title, status: s.status, createdAt: s.createdAt, entries: clone(s.entries) };
     run('sessions/' + sid, function(){ return store.set('sessions', sid, doc, log); });
@@ -1670,10 +1657,10 @@ var actions = {
     var sid = state.sessionId, s = state.sessions[sid], t = s && totals(s);
     if (!s || !(t.n >= 2 && t.inn > 0 && t.missing === 0 && t.diff === 0)){ toast('Every player needs a cash-out and the totals must match.'); return; }
     s.status = 'closed'; render();
-    write(sid, { status: 'closed' }, entry('edit', 'Night finished: ' + nightName(s), nightDetail(s))).then(function(){ return backupNow('Finished ' + (s.title || dateLabel(s.date))); }).catch(function(){});
+    write(sid, { status: 'closed' }, entry('edit', 'Night finished: ' + nightName(s))).then(function(){ return backupNow('Finished ' + (s.title || dateLabel(s.date))); }).catch(function(){});
     toast('Night finished. Check Settle up for who pays who.');
   },
-  reopen: function(){ var sid = state.sessionId; if (!state.sessions[sid]) return; state.sessions[sid].status = 'open'; render(); write(sid, { status: 'open' }, entry('edit', 'Finished night reopened: ' + nightName(state.sessions[sid]), nightDetail(state.sessions[sid]))); },
+  reopen: function(){ var sid = state.sessionId; if (!state.sessions[sid]) return; state.sessions[sid].status = 'open'; render(); write(sid, { status: 'open' }, entry('edit', 'Night reopened: ' + nightName(state.sessions[sid]))); },
   delnight: function(){
     var sid = state.sessionId;
     if (state.confirm !== 'del:' + sid){
